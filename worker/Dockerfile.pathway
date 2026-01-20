@@ -1,0 +1,38 @@
+# Pathway Streaming Service Dockerfile with RAG Integration
+# Based on Python 3.11 slim for Pathway compatibility
+
+FROM python:3.11-slim-bookworm
+
+# Set working directory
+WORKDIR /app
+
+# Install system dependencies required by Pathway and ChromaDB
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements first for layer caching
+COPY requirements.txt .
+
+# Install Python dependencies including Pathway, ChromaDB, Gemini
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY pathway_stream.py .
+COPY rag/ ./rag/
+
+# Create data directory for mounting
+RUN mkdir -p /app/data
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1
+ENV LOG_LEVEL=INFO
+ENV RISK_THRESHOLD=50
+ENV DATA_DIR=/app/data
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD python -c "import pathway; print('healthy')" || exit 1
+
+# Run the streaming pipeline
+CMD ["python", "pathway_stream.py"]

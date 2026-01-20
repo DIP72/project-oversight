@@ -1,0 +1,259 @@
+services:
+  # ============== Application Services ==============
+
+  # FastAPI Backend - Webhook Handler & API
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: post-deploy-sentry-api
+    ports:
+      - "8000:8000"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - REDIS_QUEUE_NAME=deploy_events
+      - DATABASE_URL=postgresql://sentry:sentry@postgres:5432/sentry_db
+      - LOG_LEVEL=INFO
+      - LOKI_URL=http://loki:3100
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    labels:
+      - "logging=promtail"
+      - "logging_jobname=sentry-api"
+
+  # Frontend - React Dashboard
+  frontend:
+    build:
+      context: ./RagMod/frontend
+      dockerfile: Dockerfile
+    container_name: post-deploy-sentry-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://api:8000
+    volumes:
+      - ./RagMod/frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    labels:
+      - "logging=promtail"
+      - "logging_jobname=frontend"
+
+  # Sample App - Simulated Deployed Application
+  sample_app:
+    build:
+      context: ./sample_app
+      dockerfile: Dockerfile
+    container_name: sample-app
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./sample_app:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    labels:
+      - "logging=promtail"
+      - "logging_jobname=sample-app"
+
+  # Background Worker - Risk Analysis
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    container_name: post-deploy-sentry-worker
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - REDIS_QUEUE_NAME=deploy_events
+      - PROMETHEUS_URL=http://prometheus:9090
+      - DATABASE_URL=postgresql://sentry:sentry@postgres:5432/sentry_db
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - RISK_THRESHOLD=50
+      - MONITORED_SERVICE=sample-app
+      - LOG_LEVEL=INFO
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+    volumes:
+      - ./worker:/app
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    labels:
+      - "logging=promtail"
+      - "logging_jobname=worker"
+
+  # Pathway Streaming Worker - Real-time Risk Detection with RAG
+  pathway-stream:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile.pathway
+    container_name: post-deploy-sentry-pathway
+    environment:
+      - PROMETHEUS_URL=http://prometheus:9090
+      - LOKI_URL=http://loki:3100
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - LLM_MODEL=gemini-1.5-flash
+      - RISK_THRESHOLD=50
+      - LOG_LEVEL=INFO
+      - DATA_DIR=/app/data
+    depends_on:
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+    volumes:
+      - ./data:/app/data
+      - ./worker/pathway_stream.py:/app/pathway_stream.py
+      - ./worker/rag:/app/rag
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    labels:
+      - "logging=promtail"
+      - "logging_jobname=pathway-stream"
+
+  # Redis - Message Queue
+  redis:
+    image: redis:7-alpine
+    container_name: post-deploy-sentry-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - sentry-network
+
+  # PostgreSQL - Incident Storage
+  postgres:
+    image: postgres:16-alpine
+    container_name: post-deploy-sentry-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      - POSTGRES_USER=sentry
+      - POSTGRES_PASSWORD=sentry
+      - POSTGRES_DB=sentry_db
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U sentry -d sentry_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - sentry-network
+
+  # ============== Observability Stack ==============
+
+  # Prometheus - Metrics Collection
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    restart: unless-stopped
+    networks:
+      - sentry-network
+
+  # Grafana - Visualization & Dashboards
+  grafana:
+    image: grafana/grafana:10.2.2
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    depends_on:
+      - prometheus
+      - loki
+
+  # Loki - Log Aggregation
+  loki:
+    image: grafana/loki:2.9.2
+    container_name: loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./config/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    command: -config.file=/etc/loki/loki-config.yml
+    restart: unless-stopped
+    networks:
+      - sentry-network
+
+  # Promtail - Log Shipping Agent
+  promtail:
+    image: grafana/promtail:2.9.2
+    container_name: promtail
+    volumes:
+      - ./config/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: -config.file=/etc/promtail/promtail-config.yml
+    restart: unless-stopped
+    networks:
+      - sentry-network
+    depends_on:
+      - loki
+
+# ============== Networks ==============
+networks:
+  sentry-network:
+    driver: bridge
+
+# ============== Volumes ==============
+volumes:
+  redis-data:
+    driver: local
+  postgres-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  loki-data:
+    driver: local

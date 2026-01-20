@@ -1,0 +1,57 @@
+sentry-frontend/
+│
+├── public/
+│   └── favicon.svg
+│
+├── src/
+│   │
+│   ├── api/                    # All backend communication
+│   │   ├── axiosClient.js      # Axios base config
+│   │   └── sentryApi.js        # API functions
+│   │
+│   ├── components/             # Reusable UI blocks
+│   │   ├── Timeline/
+│   │   │   └── Timeline.jsx
+│   │   │
+│   │   ├── Metrics/
+│   │   │   └── MetricsChart.jsx
+│   │   │
+│   │   ├── AIExplanation/
+│   │   │   └── AIExplanation.jsx
+│   │   │
+│   │   ├── SimilarIncidents/
+│   │   │   └── SimilarIncidents.jsx
+│   │   │
+│   │   ├── Controls/
+│   │   │   └── Controls.jsx
+│   │   │
+│   │   └── common/             # Generic UI helpers
+│   │       ├── Card.jsx
+│   │       ├── Loader.jsx
+│   │       └── ErrorState.jsx
+│   │
+│   ├── pages/                  # Full pages
+│   │   └── Dashboard.jsx
+│   │
+│   ├── hooks/                  # Custom React hooks
+│   │   ├── useLatestAnalysis.js
+│   │   └── useSimilarIncidents.js
+│   │
+│   ├── mock/                   # Fake data for demo/testing
+│   │   ├── analysisMock.js
+│   │   └── incidentsMock.js
+│   │
+│   ├── styles/
+│   │   └── index.css           # Tailwind imports 
+│   │
+│   ├── utils/                  # Helper functions
+│   │   └── formatTime.js
+│   │
+│   ├── App.jsx
+│   └── main.jsx
+│
+├── index.html
+├── tailwind.config.js
+├── postcss.config.js
+├── package.json
+└── README.md
