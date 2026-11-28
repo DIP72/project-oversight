@@ -19,5 +19,9 @@ export default function useUpload() {
     }
   };
 
-  return { uploadState, handleUpload };
+  const resetUpload = () => {
+    setUploadState({ loading: false, result: null, error: null });
+  };
+
+  return { uploadState, handleUpload, resetUpload };
 }

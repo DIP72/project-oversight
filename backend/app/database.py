@@ -20,6 +20,9 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL", 
     "postgresql://sentry:sentry@postgres:5432/sentry_db"
 )
+# Ensure psycopg2 dialect is used if plain postgresql:// is provided
+if DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 # Create engine
 engine = create_engine(

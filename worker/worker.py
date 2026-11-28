@@ -65,7 +65,8 @@ class DeployEventProcessor:
         self.redis_client = redis.Redis.from_url(
             REDIS_URL,
             decode_responses=True,
-            socket_connect_timeout=5
+            socket_connect_timeout=5,
+            socket_timeout=None
         )
         self.risk_threshold = RISK_THRESHOLD
         self.service_name = SERVICE_NAME
@@ -193,8 +194,8 @@ class DeployEventProcessor:
                 _, event_json = result
                 return json.loads(event_json)
             return None
-        except redis.ConnectionError as e:
-            logger.error(f"Redis connection error: {e}")
+        except (redis.ConnectionError, redis.TimeoutError) as e:
+            logger.debug(f"Redis queue timeout: {e}")
             return None
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in queue: {e}")

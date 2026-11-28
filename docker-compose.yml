@@ -12,7 +12,7 @@ services:
     environment:
       - REDIS_URL=redis://redis:6379
       - REDIS_QUEUE_NAME=deploy_events
-      - DATABASE_URL=postgresql://sentry:sentry@postgres:5432/sentry_db
+      - DATABASE_URL=postgresql+psycopg2://sentry:sentry@postgres:5432/sentry_db
       - LOG_LEVEL=INFO
       - LOKI_URL=http://loki:3100
     depends_on:
@@ -42,7 +42,7 @@ services:
       - VITE_API_URL=http://api:8000
     volumes:
       - ./RagMod/frontend:/app
-      - /app/node_modules
+      - frontend-node-modules:/app/node_modules
     depends_on:
       - api
     restart: unless-stopped
@@ -80,7 +80,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - REDIS_QUEUE_NAME=deploy_events
       - PROMETHEUS_URL=http://prometheus:9090
-      - DATABASE_URL=postgresql://sentry:sentry@postgres:5432/sentry_db
+      - DATABASE_URL=postgresql+psycopg2://sentry:sentry@postgres:5432/sentry_db
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - RISK_THRESHOLD=50
       - MONITORED_SERVICE=sample-app
@@ -247,6 +247,8 @@ networks:
 
 # ============== Volumes ==============
 volumes:
+  frontend-node-modules:
+    driver: local
   redis-data:
     driver: local
   postgres-data:
